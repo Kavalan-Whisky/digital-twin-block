@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>街區數位孿生 Digital Twin Block｜交通・能源・空氣・噪音耦合模擬</title>
+<style>
+:root{--bg:#0d1417;--panel:#162126;--panel2:#1e2e35;--ink:#ecf4f2;--mut:#9db8b2;--acc:#ffb454;--acc2:#5fd0a5;--acc3:#6cb8ff;--bad:#ff6b7a;--line:#2c424a}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.55}
+header{padding:20px 16px 6px;max-width:1180px;margin:0 auto}
+h1{font-size:clamp(22px,4.5vw,34px);margin:0 0 4px}.sub{color:var(--mut);margin:0;font-size:15px}
+.badge{display:inline-block;background:#3a2c12;color:var(--acc);border:1px solid var(--acc);border-radius:99px;padding:2px 10px;font-size:13px;font-weight:700;margin:8px 0}
+main{max-width:1180px;margin:0 auto;padding:10px 16px 24px;display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:920px){main{grid-template-columns:minmax(0,1fr) 340px}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.card h2{font-size:17px;margin:0 0 8px}.card h3{font-size:15px;margin:14px 0 6px}
+canvas{display:block;width:100%;height:auto;border-radius:10px;background:#101b1f}
+#city{aspect-ratio:16/10}#chart{aspect-ratio:16/7;margin-top:10px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mut);margin-top:8px}
+.sw{display:inline-block;width:14px;height:4px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 2px}
+button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:9px 14px;font-size:15px;cursor:pointer;min-height:42px}
+button:hover{border-color:var(--acc)}button.primary{background:var(--acc);color:#23160a;border-color:var(--acc);font-weight:700}
+button[aria-pressed="true"]{background:var(--acc2);color:#0c241a;border-color:var(--acc2);font-weight:700}
+label.ctl{display:block;font-size:14px;color:var(--mut);margin:12px 0 2px}
+label.ctl b{color:var(--ink);float:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px;margin-top:10px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:10px}
+.stat .k{font-size:12.5px;color:var(--mut)}.stat .v{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .u{font-size:12.5px;color:var(--mut)}.delta{font-size:12.5px}.pos{color:var(--acc2)}.neg{color:var(--bad)}
+.note{font-size:13.5px;color:var(--mut)}.note b{color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:600}
+.sensor{display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-size:14px}
+.sensor dt{color:var(--mut)}.sensor dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+footer{max-width:1180px;margin:0 auto;padding:0 16px 28px;color:var(--mut);font-size:13px}
+.bar{height:10px;background:var(--panel2);border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc2)}
+</style>
+</head>
+<body>
+<header>
+<h1>🏙️ 街區數位孿生 Digital Twin Block</h1>
+<p class="sub">一個虛構街區的耦合模擬：建築、車流、能源、空氣品質、噪音與綠覆率互相影響。拖動介入措施，看一整天（24 小時）的指標如何一起變化。</p>
+<span class="badge">⚠️ 全部數據皆為模擬／示意（simulated / illustrative），非真實感測器資料</span>
+</header>
+<main>
+<section class="card">
+<h2>街區鳥瞰（模擬）</h2>
+<canvas id="city" width="960" height="600" aria-label="模擬街區地圖"></canvas>
+<div class="legend"><span><span class="sw" style="background:#5fd0a5"></span>公園／綠地</span><span><span class="sw" style="background:#ffd166"></span>屋頂太陽能</span><span><span class="sw" style="background:#6cb8ff"></span>公車專用道</span><span><span class="sw" style="background:#ff6b7a"></span>車流（點）</span><span>建築高度＝樓層數（示意）</span></div>
+<div class="row">
+<button id="btnPlay" class="primary">▶ 播放一天</button>
+<button id="btnReset">↺ 重設介入</button>
+<button id="btnGreen">🌳 綠色街區方案</button>
+<button id="btnCar">🚗 汽車優先方案</button>
+</div>
+<label class="ctl">模擬時刻 <b id="vHour">08:00</b></label>
+<input type="range" id="rngHour" min="0" max="23" step="1" value="8">
+<h3>24 小時曲線（模擬）</h3>
+<canvas id="chart" width="960" height="420" aria-label="24 小時指標曲線"></canvas>
+<div class="legend"><span><span class="sw" style="background:#ff6b7a"></span>車流量（正規化）</span><span><span class="sw" style="background:#ffb454"></span>淨用電</span><span><span class="sw" style="background:#b18cff"></span>PM2.5</span><span><span class="sw" style="background:#6cb8ff"></span>噪音</span></div>
+<div class="stats" id="stats"></div>
+<p class="note" id="verdict"></p>
+</section>
+<aside>
+<section class="card">
+<h2>介入措施（interventions）</h2>
+<label class="ctl">🌳 新增公園／綠化 <b id="vPark"></b></label>
+<input type="range" id="rngPark" min="0" max="100" step="5" value="10">
+<label class="ctl">🚌 公車專用道覆蓋 <b id="vBus"></b></label>
+<input type="range" id="rngBus" min="0" max="100" step="5" value="0">
+<label class="ctl">☀️ 屋頂太陽能覆蓋 <b id="vSolar"></b></label>
+<input type="range" id="rngSolar" min="0" max="100" step="5" value="15">
+<label class="ctl">🐢 交通寧靜化（減速設施） <b id="vCalm"></b></label>
+<input type="range" id="rngCalm" min="0" max="100" step="5" value="10">
+<label class="ctl">🏢 開發密度（樓地板） <b id="vDensity"></b></label>
+<input type="range" id="rngDensity" min="40" max="200" step="5" value="100">
+<p class="note">耦合關係（示意係數）：綠化↑ → 綠覆率↑、PM2.5↓、噪音↓、冷氣用電↓；公車道↑ → 私家車流↓、平均速度↑、排放↓；太陽能↑ → 淨用電與碳排↓（不直接改變空氣）；寧靜化↑ → 車速↓、噪音明顯↓、車流略↓；密度↑ → 用電、車流、噪音全↑。</p>
+</section>
+<section class="card" style="margin-top:14px">
+<h2>📡 感測器讀數（模擬）<span id="sensorHour" class="note"></span></h2>
+<dl class="sensor" id="sensor"></dl>
+<h3>街區健康分數（示意）</h3>
+<div class="bar"><i id="scoreBar" style="width:50%"></i></div>
+<p class="note" id="scoreText"></p>
+</section>
+<section class="card" style="margin-top:14px">
+<h2>與基準方案比較（全日）</h2>
+<table><thead><tr><th>指標</th><th>目前</th><th>基準</th><th>變化</th></tr></thead><tbody id="cmpBody"></tbody></table>
+<p class="note">基準＝無新增介入（公園 10%、公車道 0%、太陽能 15%、寧靜化 10%、密度 100%）。</p>
+</section>
+</aside>
+</main>
+<footer>
+<p><strong>免責聲明：</strong>本頁是教育用途的互動模擬。街區、建築、感測器與所有數字皆為程式產生的虛構示意值（simulated / illustrative），係數為教學簡化，未經任何真實街區校準，不代表任何真實地點的交通、能源、空氣品質或噪音狀況，也不能作為都市規劃、工程或健康決策依據。</p>
+</footer>
+<script>
+"use strict";
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const DEFAULTS={park:10,bus:0,solar:15,calm:10,density:100,hour:8};
+/* deterministic building layout: 6x4 blocks */
+function seeded(i){let x=Math.sin(i*127.1+311.7)*43758.5453;return x-Math.floor(x);}
+const BUILDINGS=[];for(let i=0;i<24;i++)BUILDINGS.push({col:i%6,row:Math.floor(i/6),floors:3+Math.floor(seeded(i)*14),seed:seeded(i+50)});
+/* daily demand profiles (0..1 shape, illustrative) */
+function trafficShape(h){return 0.12+0.88*Math.exp(-Math.pow(h-8,2)/4.5)+0.95*Math.exp(-Math.pow(h-17.5,2)/5)+0.25*Math.exp(-Math.pow(h-12.5,2)/8);}
+function energyShape(h){return 0.35+0.45*Math.exp(-Math.pow(h-14,2)/18)+0.55*Math.exp(-Math.pow(h-20,2)/6)+0.2*Math.exp(-Math.pow(h-8,2)/4);}
+function solarShape(h){return Math.max(0,Math.sin(Math.PI*(h-6)/12));} /* 06:00-18:00 bell, peak noon */
+function greenCoverage(p){return clamp(8+p.park*0.55,0,95);} /* % */
+function simulate(p){
+  const park=p.park/100,bus=p.bus/100,solar=p.solar/100,calm=p.calm/100,dens=p.density/100;
+  const green=greenCoverage(p),rows=[];
+  for(let h=0;h<24;h++){
+    const ts=trafficShape(h);
+    /* car traffic veh/h: density up, bus lane modal shift down, calming deters through-traffic, park slight down */
+    const traffic=Math.max(0,2600*ts*dens*(1-0.38*bus)*(1-0.18*calm)*(1-0.06*park));
+    const busTrips=900*ts*bus*dens;
+    /* speed km/h: congestion slows, bus priority + calming trade-off */
+    const congestion=traffic/2600;
+    const speed=clamp(42-20*congestion+6*bus-11*calm,6,50);
+    /* energy kW for block: density & cooling; green cooling saves; solar generates */
+    const demand=Math.max(0,4200*energyShape(h)*dens*(1-0.10*park));
+    const solarGen=2600*solar*Math.pow(solarShape(h),1.3);
+    const net=demand-solarGen;
+    /* PM2.5 ug/m3: traffic source, green deposition, background */
+    const pm25=clamp(9+26*(traffic/2600)*(1-0.22*park)-4*park,2,90);
+    /* noise dB(A): log of traffic, speed, calming & green buffering */
+    const noise=clamp(38+16*Math.log10(1+traffic/300)+0.22*(speed-20)-6*calm-3*park,32,88);
+    const co2=traffic*0.19+Math.max(0,net)*0.45; /* kg/h illustrative: vehicles + grid */
+    rows.push({hour:h,traffic,busTrips,speed,demand,solarGen,net,pm25,noise,green,co2});
+  }
+  return rows;
+}
+function indicators(p){
+  const r=simulate(p),n=r.length;
+  const avg=k=>r.reduce((s,x)=>s+x[k],0)/n, sum=k=>r.reduce((s,x)=>s+x[k],0);
+  const totalDemand=sum("demand"),totalSolar=sum("solarGen");
+  const ind={avgTraffic:avg("traffic"),peakTraffic:Math.max.apply(null,r.map(x=>x.traffic)),
+    avgSpeed:avg("speed"),totalDemand,totalSolar,netEnergy:totalDemand-totalSolar,
+    solarShare:totalDemand>0?totalSolar/totalDemand:0,avgPM:avg("pm25"),
+    maxPM:Math.max.apply(null,r.map(x=>x.pm25)),avgNoise:avg("noise"),
+    maxNoise:Math.max.apply(null,r.map(x=>x.noise)),green:greenCoverage(p),
+    totalCO2:sum("co2"),busTrips:sum("busTrips")};
+  /* illustrative 0-100 score: cleaner, quieter, greener, lower carbon, reasonable speed */
+  ind.score=clamp(100-1.1*ind.avgPM-0.9*Math.max(0,ind.avgNoise-45)-0.004*ind.totalCO2
+    +0.35*ind.green+18*ind.solarShare+0.25*Math.min(ind.avgSpeed,35),0,100);
+  return ind;
+}
+function sensorReadout(p,hour){const r=simulate(p);return r[clamp(Math.round(hour),0,23)];}
+const state=Object.assign({},DEFAULTS);
+try{const s=JSON.parse(localStorage.getItem("dtb-state")||"null");if(s)Object.assign(state,s);}catch(e){}
+const $=id=>document.getElementById(id);
+const fmt=(x,d)=>Number(x).toLocaleString("zh-Hant",{minimumFractionDigits:d||0,maximumFractionDigits:d||0});
+function save(){try{localStorage.setItem("dtb-state",JSON.stringify(state));}catch(e){}}
+function drawCity(p,row){
+  const c=$("city");if(!c)return;let ctx=null;try{ctx=c.getContext("2d");}catch(e){}
+  if(!ctx)return;const W=c.width,H=c.height;ctx.clearRect(0,0,W,H);
+  ctx.fillStyle="#22333a";ctx.fillRect(0,0,W,H);
+  const bw=W/6,bh=H/4,parkBlocks=Math.round(p.park/100*8),solarFrac=p.solar/100;
+  BUILDINGS.forEach((b,i)=>{
+    const x=b.col*bw+16,y=b.row*bh+16,w=bw-32,h=bh-32;
+    if(i<parkBlocks){ctx.fillStyle="#2e7d4f";ctx.fillRect(x,y,w,h);
+      ctx.fillStyle="#5fd0a5";for(let t=0;t<7;t++){ctx.beginPath();ctx.arc(x+12+seeded(i*9+t)*(w-24),y+12+seeded(i*7+t+3)*(h-24),7,0,7);ctx.fill();}
+      return;}
+    const shade=60+b.floors*7;ctx.fillStyle="rgb("+shade+","+(shade+22)+","+(shade+34)+")";ctx.fillRect(x,y,w,h);
+    ctx.fillStyle="rgba(255,209,102,.85)";const lit=Math.round(row.demand/4200*10);
+    for(let wy=0;wy<4;wy++)for(let wx=0;wx<5;wx++)if(seeded(i*31+wy*5+wx)*10<lit)ctx.fillRect(x+8+wx*(w-16)/5,y+8+wy*(h-16)/4,7,6);
+    if(b.seed<solarFrac){ctx.fillStyle="rgba(255,180,84,.9)";ctx.fillRect(x+4,y+4,w-8,10);}
+    ctx.fillStyle="#cfe3de";ctx.font="12px system-ui";ctx.fillText(b.floors+"F",x+6,y+h-6);
+  });
+  /* roads + bus lane */
+  ctx.fillStyle="#141d21";ctx.fillRect(0,H/2-13,W,26);ctx.fillRect(W/2-13,0,26,H);
+  if(p.bus>0){ctx.fillStyle="rgba(108,184,255,.75)";ctx.fillRect(0,H/2-13,W*p.bus/100,7);ctx.fillRect(0,H/2+6,W*p.bus/100,7);}
+  /* cars: count scales with traffic */
+  const cars=Math.round(clamp(row.traffic/2600,0,1.4)*46);
+  for(let i=0;i<cars;i++){const t=(seeded(i*3+row.hour*17)+ (performance&&performance.now?performance.now()/9000:0))%1;
+    ctx.fillStyle=i%5?"#ff6b7a":"#ffd166";
+    if(i%2)ctx.fillRect(t*W,H/2-8+(i%3)*6,11,5);else ctx.fillRect(W/2-8+(i%3)*6,t*H,5,11);}
+  ctx.fillStyle="#ecf4f2";ctx.font="bold 15px system-ui";
+  ctx.fillText(String(row.hour).padStart(2,"0")+":00（模擬）車流 "+fmt(row.traffic)+" 輛/時",14,22);
+}
+function drawChart(p){
+  const c=$("chart");if(!c)return;let ctx=null;try{ctx=c.getContext("2d");}catch(e){}
+  if(!ctx)return;const W=c.width,H=c.height,rows=simulate(p);ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle="#2c424a";ctx.fillStyle="#9db8b2";ctx.font="12px system-ui";
+  for(let g=0;g<=4;g++){const y=24+g*(H-56)/4;ctx.beginPath();ctx.moveTo(44,y);ctx.lineTo(W-12,y);ctx.stroke();}
+  for(let h=0;h<24;h+=3)ctx.fillText(h+"時",44+h/23*(W-56)-8,H-8);
+  const series=[["traffic","#ff6b7a",3200],["net","#ffb454",5200],["pm25","#b18cff",60],["noise","#6cb8ff",90]];
+  series.forEach(([k,col,max])=>{ctx.strokeStyle=col;ctx.lineWidth=2.4;ctx.beginPath();
+    rows.forEach((r,i)=>{const x=44+i/23*(W-56),y=24+(1-clamp(r[k]/max,0,1))*(H-56);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.stroke();});
+  const x=44+state.hour/23*(W-56);ctx.strokeStyle="#ecf4f2";ctx.lineWidth=1.4;
+  ctx.beginPath();ctx.moveTo(x,18);ctx.lineTo(x,H-32);ctx.stroke();
+}
+function render(){
+  [["Park","park"],["Bus","bus"],["Solar","solar"],["Calm","calm"],["Density","density"]].forEach(([id,k])=>{
+    $("rng"+id).value=state[k];$("v"+id).textContent=state[k]+"%";});
+  $("rngHour").value=state.hour;$("vHour").textContent=String(state.hour).padStart(2,"0")+":00";
+  const row=sensorReadout(state,state.hour),ind=indicators(state),base=indicators(DEFAULTS);
+  drawCity(state,row);drawChart(state);
+  const cards=[["平均車流",fmt(ind.avgTraffic),"輛/時"],["尖峰車流",fmt(ind.peakTraffic),"輛/時"],
+    ["平均車速",fmt(ind.avgSpeed,1),"km/h"],["全日淨用電",fmt(ind.netEnergy),"kWh"],
+    ["太陽能占比",fmt(ind.solarShare*100,1),"%"],["平均 PM2.5",fmt(ind.avgPM,1),"µg/m³"],
+    ["平均噪音",fmt(ind.avgNoise,1),"dB(A)"],["綠覆率",fmt(ind.green,1),"%"],
+    ["全日碳排（示意）",fmt(ind.totalCO2),"kg CO₂"]];
+  $("stats").innerHTML=cards.map(c=>'<div class="stat"><div class="k">'+c[0]+'</div><div class="v">'+c[1]+' <span class="u">'+c[2]+"</span></div></div>").join("");
+  $("sensorHour").textContent="— "+String(state.hour).padStart(2,"0")+":00";
+  $("sensor").innerHTML=[["車流量",fmt(row.traffic)+" 輛/時"],["公車班次流量（示意）",fmt(row.busTrips)+" 人次/時"],
+    ["平均車速",fmt(row.speed,1)+" km/h"],["用電需求",fmt(row.demand)+" kW"],["太陽能發電",fmt(row.solarGen)+" kW"],
+    ["淨用電",fmt(row.net)+" kW"],["PM2.5（模擬）",fmt(row.pm25,1)+" µg/m³"],["噪音（模擬）",fmt(row.noise,1)+" dB(A)"],
+    ["綠覆率",fmt(row.green,1)+"%"],["碳排率（示意）",fmt(row.co2)+" kg/h"]]
+    .map(s=>"<dt>"+s[0]+"</dt><dd>"+s[1]+"</dd>").join("");
+  $("scoreBar").style.width=ind.score+"%";
+  $("scoreText").textContent="健康分數 "+fmt(ind.score,0)+" / 100（基準 "+fmt(base.score,0)+"）— 綜合空氣、噪音、綠覆、碳排與車速的示意指標。";
+  const rows=[["平均 PM2.5 (µg/m³)",ind.avgPM,base.avgPM,1,true],["平均噪音 dB(A)",ind.avgNoise,base.avgNoise,1,true],
+    ["全日淨用電 kWh",ind.netEnergy,base.netEnergy,0,true],["全日碳排 kg",ind.totalCO2,base.totalCO2,0,true],
+    ["平均車速 km/h",ind.avgSpeed,base.avgSpeed,1,false],["綠覆率 %",ind.green,base.green,1,false]];
+  $("cmpBody").innerHTML=rows.map(r=>{const d=r[1]-r[2],good=r[4]?d<0:d>0;
+    return "<tr><td>"+r[0]+"</td><td>"+fmt(r[1],r[3])+"</td><td>"+fmt(r[2],r[3])+'</td><td class="'+(Math.abs(d)<1e-9?"":good?"pos":"neg")+'">'+(d>0?"+":"")+fmt(d,r[3])+"</td></tr>";}).join("");
+  $("verdict").innerHTML="目前方案健康分數 <b>"+fmt(ind.score,0)+"</b>（基準 "+fmt(base.score,0)+"）；"+
+    "PM2.5 "+fmt(ind.avgPM,1)+" µg/m³、噪音 "+fmt(ind.avgNoise,1)+" dB(A)、太陽能占比 "+fmt(ind.solarShare*100,1)+
+    "%。注意取捨：寧靜化降噪但也降車速；密度上升會同時推高用電、車流與噪音。以上皆為模擬示意。";
+  save();
+}
+[["rngPark","park"],["rngBus","bus"],["rngSolar","solar"],["rngCalm","calm"],["rngDensity","density"],["rngHour","hour"]]
+.forEach(([id,k])=>$(id).addEventListener("input",e=>{state[k]=Number(e.target.value);render();}));
+$("btnReset").addEventListener("click",()=>{Object.assign(state,DEFAULTS);render();});
+$("btnGreen").addEventListener("click",()=>{Object.assign(state,{park:70,bus:80,solar:75,calm:55,density:100});render();});
+$("btnCar").addEventListener("click",()=>{Object.assign(state,{park:0,bus:0,solar:0,calm:0,density:150});render();});
+let timer=null;
+$("btnPlay").addEventListener("click",()=>{
+  if(timer){clearInterval(timer);timer=null;$("btnPlay").textContent="▶ 播放一天";return;}
+  $("btnPlay").textContent="⏸ 暫停";
+  timer=setInterval(()=>{state.hour=(state.hour+1)%24;render();},650);
+});
+render();
+window.__app={DEFAULTS,BUILDINGS,state,clamp,trafficShape,energyShape,solarShape,greenCoverage,simulate,indicators,sensorReadout,render};
+</script>
+</body>
+</html>
